@@ -1,0 +1,24 @@
+[
+    {
+        "version": "1.0.0",
+        "fichier": "modele-1.0.0.joblib",
+        "empreinte": "346bf08adca05c088539b68dc3d95a8d09cf8e3b4671234425acbc3444e4a996",
+        "entraine_le": "2026-12-04 11:31",
+        "seuil": 0.95,
+        "fraudes_bloquees": 6,
+        "honnetes_bloques": 9,
+        "modele": "LogisticRegression",
+        "stade": "production"
+    },
+    {
+        "version": "1.1.0",
+        "fichier": "modele-1.1.0.joblib",
+        "empreinte": "5d42843a1ebfe06d2980cf1b5f43b8c1ca6b0f99bcbefde1618cb1436572f592",
+        "entraine_le": "2026-12-04 11:31",
+        "seuil": 0.8,
+        "fraudes_bloquees": 21,
+        "honnetes_bloques": 202,
+        "modele": "LogisticRegression",
+        "stade": "archive"
+    }
+]
