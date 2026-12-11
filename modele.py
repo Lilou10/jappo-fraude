@@ -9,169 +9,57 @@ def preparer(d):
     X = pd.DataFrame(index=d.index)
     X["montant_fcfa"] = d["montant_fcfa"]
     X["nouvel_appareil"] = d["nouvel_appareil"]
-    # Ajoutez ici au moins trois variables.
-    X["nouveau_beneficiaire"] = d["nouveau_beneficiaire"]
-    X["nuit"] = (d["date_heure"].dt.hour < 6).astype(int)
-    # une colonne qui vaut 1 quand l'opération est un envoi, 0 sinon 
+    X["nouveau_beneficiaire"] = d["nouveau_beneficiaire"] 
+    X["anciennete_compte_jours"] = d["anciennete_compte_jours"] 
     X["est_envoi"] = (d["type_operation"] == "envoi").astype(int)
-    # une colonne qui vaut 1 quand l'opération est un envoi, 0 sinon
-    X["est_envoi"] = (d["type_operation"] == "envoi").astype(int)
-  
-
+    X["est_retrait"] = (d["type_operation"] == "retrait").astype(int)
+    
+    X["matin"] = (d["date_heure"].dt.hour < 10).astype(int)    
     return X
 
 # ---------------- le chargement et predire_v2() ----------------
-
-import json
-import joblib
+import json, joblib
 import pandas as pd
 
-VARIABLES_BRUTES = [
-    "date_heure",
-    "type_operation",
-    "montant_fcfa",
-    "solde_avant_fcfa",
-    "anciennete_compte_jours",
-    "nb_operations_24h",
-    "nouveau_beneficiaire",
-    "nouvel_appareil"
-]
-
+VARIABLES_BRUTES = ["date_heure", "type_operation", "montant_fcfa", "solde_avant_fcfa",
+                    "anciennete_compte_jours", "nb_operations_24h", "nouveau_beneficiaire", "nouvel_appareil"]
 
 def charger_production(chemin_registre="registre.json"):
-    """
-    Lit le registre, trouve la version en production
-    et charge son artefact.
-    """
-
-    with open(chemin_registre, "r", encoding="utf-8") as f:
+    """Lit le registre, trouve l'entrée en production, charge et rend l'artefact (le dictionnaire enregistré)."""
+    with open(chemin_registre) as f:
         registre = json.load(f)
+    production = [e for e in registre if e["stade"] == "production"]
+    if len(production) != 1:
+        raise ValueError("Il faut exactement une version en production")
+    return joblib.load(production[0]["fichier"])
 
-    # Trouver l'entrée dont le stade est production
-    productions = [
-        e for e in registre
-        if e["stade"] == "production"
-    ]
-
-    if len(productions) != 1:
-        raise ValueError(
-            "Le registre doit contenir exactement une version en production."
-        )
-
-    entree = productions[0]
-
-    # Charger le modèle correspondant
-    return joblib.load(entree["fichier"])
-
-
-# Charger le modèle de production
 ART = charger_production()
 
-
 def predire_v2(operation):
-    """
-    Vérifie les données, prépare les variables
-    et prédit si une opération est frauduleuse.
-    """
-
-    # 1. Vérifier les champs obligatoires
-    manquants = [
-        c for c in VARIABLES_BRUTES
-        if c not in operation
-    ]
-
+    version = ART["version"]
+    manquants = [c for c in VARIABLES_BRUTES if c not in operation]
     if manquants:
-        return {
-            "erreur": "champs manquants : " + ", ".join(manquants),
-            "version": ART["version"]
-        }
-
-    # 2. Préparer les variables
+        return {"erreur": "champs manquants : " + ", ".join(manquants), "version": ART["version"]}
     X = preparer(pd.DataFrame([operation]))
-
-    # 3. Vérifier que les variables correspondent au modèle
     if list(X.columns) != ART["variables"]:
-        return {
-            "erreur": "variables inattendues : " + str(list(X.columns)),
-            "version": ART["version"]
-        }
-
-    # 4. Calculer la probabilité de fraude
-    p = float(
-        ART["modele"].predict_proba(X)[0, 1]
-    )
-
-    # 5. Prendre une décision avec le seuil enregistré
-    decision = (
-        "bloquer"
-        if p >= ART["seuil"]
-        else "accepter"
-    )
-
+        return {"erreur": "Variables inattendues", "version": version}
+    p = float(ART["modele"].predict_proba(X)[0, 1])
     return {
         "probabilite_fraude": round(p, 3),
-        "decision": decision,
-        "version": ART["version"]
+        "decision": "bloquer" if p >= ART["seuil"] else "accepter",
+        "version": version,
     }
 
-
-# =====================================================
-# 6. TESTER AVEC UNE OPERATION SUSPECTE
-# =====================================================
-
-suspecte = {
-    "date_heure": "2026-11-20 03:12:00",
-    "type_operation": "envoi",
-    "montant_fcfa": 180000,
-    "solde_avant_fcfa": 185000,
-    "anciennete_compte_jours": 900,
-    "nb_operations_24h": 6,
-    "nouveau_beneficiaire": 1,
-    "nouvel_appareil": 1
-}
-
-# =====================================================
-# 7. TESTER AVEC UNE OPERATION ORDINAIRE
-# =====================================================
-
-ordinaire = {
-    "date_heure": "2026-11-20 11:40:00",
-    "type_operation": "paiement_marchand",
-    "montant_fcfa": 3500,
-    "solde_avant_fcfa": 42000,
-    "anciennete_compte_jours": 650,
-    "nb_operations_24h": 2,
-    "nouveau_beneficiaire": 0,
-    "nouvel_appareil": 0
-}
-
-
-# =====================================================
-# 8. AFFICHER LES PREDICTIONS
-# =====================================================
-
-print("Opération suspecte :")
+suspecte = {"date_heure": "2026-11-20 03:12:00", "type_operation": "envoi", "montant_fcfa": 180000,
+            "solde_avant_fcfa": 185000, "anciennete_compte_jours": 900, "nb_operations_24h": 6,
+            "nouveau_beneficiaire": 1, "nouvel_appareil": 1}
+ordinaire = {"date_heure": "2026-11-20 11:40:00", "type_operation": "paiement_marchand", "montant_fcfa": 3500,
+             "solde_avant_fcfa": 42000, "anciennete_compte_jours": 650, "nb_operations_24h": 2,
+             "nouveau_beneficiaire": 0, "nouvel_appareil": 0}
 print(predire_v2(suspecte))
-
-print("\nOpération ordinaire :")
 print(predire_v2(ordinaire))
-
-
-# =====================================================
-# 9. TESTS DE VALIDATION
-# =====================================================
-
 assert predire_v2(suspecte)["decision"] == "bloquer"
-
 assert predire_v2(ordinaire)["decision"] == "accepter"
-
-assert "erreur" in predire_v2({
-    "type_operation": "envoi"
-})
-
+assert "erreur" in predire_v2({"type_operation": "envoi"})
 assert predire_v2(suspecte)["version"] == ART["version"]
-
-print(
-    "\nTous les tests passent · version servie :",
-    ART["version"]
-)
+print("Tous les tests passent · version servie :", ART["version"])
